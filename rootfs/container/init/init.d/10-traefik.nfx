@@ -1,0 +1,136 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+[init]
+name = 10-traefik
+manifest_version = 1
+run = sequential
+
+[step.traefik-logs-default-off]
+op = write_file
+file = /container/run/available/11-traefik-logs/down
+owner = root:root
+mode = 0644
+text =
+on-fail = warn
+
+[step.traefik-logs-args]
+op = write_file
+file = /container/state/nfx/traefik-logs.args
+owner = root:root
+mode = 0600
+text = -f
+text = --poll
+text = 1s
+text = --prefix
+text = name
+text = ${LOG_PATH%/}/${LOG_FILE}
+text = ${LOG_PATH%/}/${ACCESS_LOG_FILE}
+on-fail = warn
+
+[step.traefik-logs-access-file]
+[if:${ACCESS_LOG_TYPE,,}=file]
+op = remove
+path = /container/run/available/11-traefik-logs/down
+on-fail = warn
+
+[step.traefik-logs-access-both]
+[if:${ACCESS_LOG_TYPE,,}=both]
+op = remove
+path = /container/run/available/11-traefik-logs/down
+on-fail = warn
+
+[step.traefik-logs-main-file]
+[if:${LOG_TYPE,,}=file]
+op = remove
+path = /container/run/available/11-traefik-logs/down
+on-fail = warn
+
+[step.traefik-logs-main-both]
+[if:${LOG_TYPE,,}=both]
+op = remove
+path = /container/run/available/11-traefik-logs/down
+on-fail = warn
+
+[step.cert-reload-default-off]
+op = write_file
+file = /container/run/available/21-traefik-cert-reload/down
+owner = root:root
+mode = 0644
+text =
+on-fail = warn
+
+[step.cert-reload-opt-in]
+[if:${RELOAD_ON_CERT_CHANGE,,}=true]
+op = remove
+path = /container/run/available/21-traefik-cert-reload/down
+on-fail = warn
+
+[step.bootstrap_filesystem]
+op = call
+func = traefik_bootstrap_filesystem
+on-fail = exit
+
+[step.warn_docker_socket]
+op = call
+func = traefik_warn_docker_socket
+on-fail = warn
+
+[step.configure_exporter]
+op = call
+func = traefik_configure_exporter
+on-fail = exit
+
+[step.transform_secrets]
+[if:SETUP_TYPE=auto]
+op = call
+func = traefik_transform_secrets
+on-fail = exit
+
+[step.require_acme]
+[if:SETUP_TYPE=auto]
+op = call
+func = traefik_require_acme
+on-fail = exit
+
+[step.require_dashboard]
+[if:SETUP_TYPE=auto]
+op = call
+func = traefik_require_dashboard
+on-fail = exit
+
+[step.create_acme_storage]
+[if:SETUP_TYPE=auto]
+op = call
+func = traefik_create_acme_storage
+on-fail = exit
+
+[step.compute_dynamic]
+[if:SETUP_TYPE=auto]
+op = call
+func = traefik_compute_dynamic
+on-fail = exit
+
+[step.cleanup_stale_snippets]
+[if:SETUP_TYPE=auto]
+op = exec
+command = nfx traefik snippet-cleanup
+timeout = 30s
+on-fail = warn
+
+[step.generate_configuration]
+[if:SETUP_TYPE=auto]
+op = call
+func = traefik_generate_configuration
+on-fail = exit
+
+[step.configure_logging]
+op = call
+func = traefik_configure_logging
+on-fail = exit
+
+[step.configure_monitoring]
+op = call
+func = traefik_configure_monitoring
+on-fail = exit

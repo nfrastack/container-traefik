@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+http:
+  middlewares:
+    {{MW_NAME}}:
+      compress: {{MW_COMPRESS_EMPTY}}
+{{if MW_INCLUDE!=}}
+        includedContentTypes: [{{csv MW_INCLUDE}}]
+{{endif}}
+{{if MW_EXCLUDE!=}}
+        excludedContentTypes: [{{csv MW_EXCLUDE}}]
+{{endif}}
+{{if MW_MIN_BYTES!=}}
+        minResponseBodyBytes: {{MW_MIN_BYTES}}
+{{endif}}

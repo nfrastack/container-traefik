@@ -1,3 +1,17 @@
+## 3.8-5.0.0pre 2026-12-17 <code at nfrastack dot com>
+
+   ### Added
+      - NFX
+      - Traefik 3.8.3
+
+   ### Changed
+      - TLS profiles now enforces TLS 1.3 minimum and prefers post-quantum hybrid key exchange (RFC 10024) with classical fallback by default
+      - Secure defaults
+        - aliasHeadersStrategy=delete,
+        - SERVER_TRANSPORT_INSECURE_SKIP_VERIFY
+        - DOCKER_TLS_INSECURESKIPVERIFY now default to false
+      - Dashboard htpasswd file now permissions 0600
+
 ## 3.8-4.2.24 2026-11-23 <code at nfrastack dot com>
 
    ### Added

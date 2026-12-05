@@ -42,6 +42,7 @@ This repository will build a container for [Traefik](https://www.traefik.io), a 
 * [Maintenance](#maintenance)
   * [Shell Access](#shell-access)
 * [Support & Maintenance](#support--maintenance)
+* [Security](#security)
 * [License](#license)
 * [References](#references)
 
@@ -78,7 +79,14 @@ Have a look at the container registries and see what tags are available.
 
 #### Multi-Architecture Support
 
-Images are built for `amd64` by default, with optional support for `arm64` and other architectures.
+Images are built for `amd64` and `arm64`.
+
+#### Rootless Support
+
+Images run rootless two ways: With a user namespace (rootless Podman, Docker userns-remap) everything works as is. With `--user UID:GID`, use GID `0` (eg `--user $(id -u):0`) so group writable paths stay accessible. User/Group setup is skipped automatically since you are already that UID. See [base image docs](https://github.com/nfrastack/container-base#running-as-rootless) for details.
+
+`TRAEFIK_USER` decides which user the Traefik process runs as (default `traefik`). It is separate from rootless mode: in `--user` rootless mode the process simply runs as the invoking user and `TRAEFIK_USER` only affects file ownership, while in rootful mode the supervisor drops to it (it is skipped automatically when already unprivileged). To match your host UID for bindmounted files set `-e CONTAINER_USER_TRAEFIK=UID` (or `TRAEFIK_UID`, see [Users and Groups](#users-and-groups)). If you need Traefik to read the Docker socket, prefer using a [socket proxy](#docker-socket-access) over setting `TRAEFIK_USER=root`.
+
 
 ### Quick Start
 
@@ -147,18 +155,18 @@ Below is the complete list of available options that can be used to customize yo
 | `ACCESS_LOG_FILE`      | File to store access log - Same directory as `LOG_PATH` | `access.log`  |          |
 | `ACCESS_LOG_FORMAT`    | Format to store logs in `common` `genericCLF` / `json`  | `common`      |          |
 | `ACCESS_LOG_INTERNALS` | Log access to dashboard, API api                        | `TRUE`        |          |
-| `ACCESS_LOG_TYPE`      | Display logs via `CONSOLE` or write to `FILE`           | `CONSOLE`     |          |
+| `ACCESS_LOG_TYPE`      | Kept for compatibility; access logs always go to stdout now (use `LOG_TYPE` to route them) | `CONSOLE` | |
 | `LOG_PATH`             | Log Path                                                | `/logs`       |          |
 | `LOG_FILE`             | Traefik Log File                                        | `traefik.log` |          |
 | `LOG_FORMAT`           | Format to store logs in `common` / `json`               | `json`        |          |
-| `LOG_TYPE`             | Display logs via `CONSOLE` or write to `FILE`           | `CONSOLE`     |          |
+| `LOG_TYPE`             | Service log sink: `both`, `console`, `file`, `none` (app + access logs share `LOG_FILE`) | `CONSOLE` | |
 | `LOG_LEVEL`            | Log levels `DEBUG` `INFO` `WARN` `ERROR` `FATAL`        | `ERROR`       |          |
 
 #### Docker Settings
 
 | Parameter                     | Description                                      | Default                         | `_FILE` |
 | ----------------------------- | ------------------------------------------------ | ------------------------------- | ------- |
-| `ENABLE_DOCKER`               | Enable Docker Mode                               | `TRUE`                          |         |
+| `ENABLE_DOCKER`               | Enable Docker Mode                               | `FALSE`                         |         |
 | `DOCKER_ENDPOINT`             | How to connect to Docker                         | `unix:///var/run/docker.sock`   | x       |
 | `DOCKER_USERNAME`             | Username for Docker HTTP endpoint authentication |                                 | x       |
 | `DOCKER_PASSWORD`             | Password for Docker HTTP endpoint authentication |                                 | x       |
@@ -172,6 +180,44 @@ Below is the complete list of available options that can be used to customize yo
 | `DOCKER_ALLOW_EMPTY_SERVICES` | Allow services with no exposed ports             | `FALSE`                         |         |
 | `DOCKER_SWARM_MODE_REFRESH`   | Swarm mode Refresh in Seconds                    | `15`                            |         |
 
+##### Docker Socket Access
+
+By default Traefik connects **directly** to `/var/run/docker.sock` (`DOCKER_ENDPOINT`) while running as the unprivileged `traefik` user - which usually cannot read the root owned socket, so the Docker provider fails until you either grant socket access or use a proxy.
+
+The recommended setup is a socket proxy that only exposes the endpoints Traefik needs, for example [nfrastack/docker-socket-proxy](https://github.com/nfrastack/docker-socket-proxy). Traefik then talks TCP to the proxy and never touches the Docker daemon directly:
+
+```yaml
+services:
+  traefik-app:
+    image: docker.io/nfrastack/traefik
+    environment:
+      - DOCKER_ENDPOINT=tcp://socket-proxy:2375
+      - TRAEFIK_USER=traefik
+    networks:
+      - proxy
+    restart: always
+
+  socket-proxy:
+    image: docker.io/nfrastack/docker-socket-proxy
+    environment:
+      - CONTAINERS=1
+      - SERVICES=1
+      - TASKS=1
+      - EVENTS=1
+      - PING=1
+      - VERSION=1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - proxy
+    restart: always
+
+```
+
+To change it: set `DOCKER_ENDPOINT` to the proxy address (supports `_FILE`) and stop mounting the Docker socket into the Traefik container. A warning is logged at startup whenever Traefik talks to the socket directly. If you must keep the socket mount, add its group with `--group-add` (or run the container root, which gives Traefik and anything that can reach its API or dashboard full control over the Docker daemon).
+
+Note that connecting to the Docker socket directly also blocks [rootless mode](#rootless-support): the socket is owned by `root` (or the host `docker` group), so a rootless or `--user` container cannot read it. A socket proxy (or adding the socket's group with `--group-add`) is required for rootless operation.
+
 ##### Docker TLS Settings
 
 If you need to connect to an encrypted docker endpoint you can set the following TLS Settings:
@@ -182,7 +228,7 @@ If you need to connect to an encrypted docker endpoint you can set the following
 | `DOCKER_TLS_CA_FILE`            | CA Certificate                           | `"ca.crt`         |         |
 | `DOCKER_TLS_CERTS_PATH`         | Path for Docker Certificates             | `"/certs/docker/` |         |
 | `DOCKER_TLS_CERT_FILE`          | Docker TLS Certificate                   | `cert.crt`        |         |
-| `DOCKER_TLS_INSECURESKIPVERIFY` | Skip verification of cerficiate validity | `true`            |         |
+| `DOCKER_TLS_INSECURESKIPVERIFY` | Skip verification of cerficiate validity | `false`           |         |
 | `DOCKER_TLS_KEY_FILE`           | Docker TLS Private Key                   | `cert.key`        |         |
 
 #### HTTP Settings
@@ -203,7 +249,9 @@ If you need to connect to an encrypted docker endpoint you can set the following
 | `HTTP_COMPRESSION_INCLUDE`                     | MimeTypes to include when compressing  |           |          |
 | `HTTP_COMPRESSION_EXCLUDE`                     | MimeTypes to exclude when compressing  |           |          |
 | `HTTP_COMPRESSION_MINIMUM_RESPONSE_BODY_BYTES` | Minimum byte size in order to compress | `1024`    |          |
+| `HTTP_ALIAS_HEADERS_STRATEGY`                  | Alias header strategy (`keep`/`delete`/`reject`) | `delete` |          |
 | `HTTP_ENABLE_PROXY_PROTOCOL`                   | Enable HTTP Proxy Protocol Support     | `FALSE`   |          |
+| `HTTP_MAX_HEADER_BYTES`                        | Maximum request header size in bytes (`0` = Go default) | `0` |          |
 | `HTTP_ENCODED_CHARACTERS_ALLOW_SLASH`          | Allow encoded slash (`%2F`)            | `FALSE`   |          |
 | `HTTP_ENCODED_CHARACTERS_ALLOW_BACKSLASH`      | Allow encoded backslash (`%5C`)        | `FALSE`   |          |
 | `HTTP_ENCODED_CHARACTERS_ALLOW_NULL_CHARACTER` | Allow encoded null character (`%00`)   | `FALSE`   |          |
@@ -232,7 +280,9 @@ If you need to connect to an encrypted docker endpoint you can set the following
 | `HTTPS_COMPRESSION_MINIMUM_RESPONSE_BODY_BYTES` | Minimum byte size in order to compress      | `1024`      |          |
 | `HTTPS_ENABLE_UPGRADE`                          | Automatically forward HTTP -> HTTPS         | `TRUE`      |          |
 | `HTTPS_ENABLE_SNI_STRICT`                       | Enable Strict SNI Checking for Certificates | `FALSE`     |          |
+| `HTTPS_ALIAS_HEADERS_STRATEGY`                  | Alias header strategy (`keep`/`delete`/`reject`) | `delete`    |          |
 | `HTTPS_ENABLE_PROXY_PROTOCOL`                   | Enable HTTP Proxy Protocol Support          | `FALSE`     |          |
+| `HTTPS_MAX_HEADER_BYTES`                        | Maximum request header size in bytes (`0` = Go default) | `0` |          |
 | `HTTPS_ENCODED_CHARACTERS_ALLOW_SLASH`          | Allow encoded slash (`%2F`)                 | `FALSE`     |          |
 | `HTTPS_ENCODED_CHARACTERS_ALLOW_BACKSLASH`      | Allow encoded backslash (`%5C`)             | `FALSE`     |          |
 | `HTTPS_ENCODED_CHARACTERS_ALLOW_NULL_CHARACTER` | Allow encoded null character (`%00`)        | `FALSE`     |          |
@@ -261,6 +311,7 @@ If you need to connect to an encrypted docker endpoint you can set the following
 | `ACME_SERVER`                              | If using something other than ACME_PROVIDER values enter the server endpoint here         | `PRODUCTION`         |         |
 | `ACME_RESOLVER_NAME`                       | Name of the ACME resolver                                                                 | `letsencrypt`        |         |
 | `ACME_KEYTYPE`                             | Keytype to use `EC256` `EC384` `RSA2048` `RSA4096` `RSA8192`                              | `RSA4096`            |         |
+| `ACME_REUSE_PRIVATE_KEY`                     | Reuse existing private key on renewal                                          | `FALSE`              |         |
 | `ACME_CERTIFICATES_DURATION`               | Duration (in hours) for ACME certificates                                                 | `2160`               |         |
 | `ACME_CLIENT_TIMEOUT`                      | Timeout for ACME client requests                                                          | `2m`                 |         |
 | `ACME_CLIENT_RESPONSE_HEADER_TIMEOUT`      | Timeout for ACME client response headers                                                  | `30s`                |         |
@@ -268,8 +319,6 @@ If you need to connect to an encrypted docker endpoint you can set the following
 | `ACME_DNS_PROPAGATION_DISABLE_ANS_CHECKS`  | Disable authoritative name server checks for DNS propagation                              | `FALSE`              |         |
 | `ACME_DNS_PROPAGATION_DISABLE_CHECKS`      | Disable DNS propagation checks                                                            | `FALSE`              |         |
 | `ACME_DNS_PROPAGATION_REQUIRE_ALL_RNS`     | Require all recursive name servers for DNS propagation                                    | `FALSE`              |         |
-| `ACME_ONDEMAND_GENERATE`                   | Enable on-demand certificate generation                                                   | `FALSE`              |         |
-| `ACME_ONHOST_GENERATE`                     | Enable on-host certificate generation                                                     | `TRUE`               |         |
 | `ACME_DNS_PROVIDER`                        | See [Traefik Documentation](https://docs.traefik.io) for values if using `DNS` Challenge  |                      |         |
 | `ACME_DNS_RESOLVER`                        | Comma Separated values if using `DNS` Challenge e.g. `1.1.1.1:53,1.0.0.1:53`              |                      |         |
 | `ACME_TLS_PROFILE`                         | Set TLS Profile `compatible` `modern` `custom` - See TLS Settings Below                   | `modern`             |         |
@@ -286,7 +335,7 @@ If you need to connect to an encrypted docker endpoint you can set the following
 | `TLS_XX_CERT_FILE`        | Certificate File for a Domain (substitute XX for integer)                                |             |          |
 | `TLS_XX_KEY_FILE`         | Certificate File for a Domain (substitute XX for integer)                                |             |          |
 | `TLS_CERT_PATH`           | Scan this folder for .crt and key files and populate TLS configuration with their values |             |          |
-| `RELOAD_ON_CERT_CHANGE`   | Reload Traefik when certificate or key files changes                                     | `TRUE`      |          |
+| `RELOAD_ON_CERT_CHANGE`   | Reload Traefik when exported certificate files change (watcher; requires the certificate exporter) | `FALSE` |          |
 
 This image comes with 3 TLS profiles and can be adjusted to your liking. The profiles are generated based on the [Mozilla SSL Configuration Generator](https://ssl-config.mozilla.org/#server=traefik&version=3.5&config=intermediate&hsts=false&guideline=5.7):
 
@@ -297,9 +346,9 @@ This image comes with 3 TLS profiles and can be adjusted to your liking. The pro
 * Enforce Strict SNI Checking: `TRUE`
 * Minimum TLS Version to accept: `VersionTLS1.2`
 
-##### TLS Profile: Modern (With Quantum Proof Curve) (`modern`)
+##### TLS Profile: Modern (`modern`, default)
 
-* TLS Curve Preferences: `X25519MLKEM768,X25519,CurveP256,CurveP384`
+* TLS Curve Preferences: `X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024,X25519,CurveP256,CurveP384,CurveP521` (post-quantum hybrids preferred;\ - classical curves kept as fallback for clients without ML-KEM support)
 * Enforce Strict SNI Checking: `TRUE`
 * Minimum TLS Version to accept: `VersionTLS1.3`
 
@@ -358,6 +407,10 @@ This image comes with 3 TLS profiles and can be adjusted to your liking. The pro
 | User  | `traefik` | 8080 |
 | Group | `traefik` | 8080 |
 
+### Changing the UID/GID
+
+Defaults to 8080:8080. Override at runtime with `-e TRAEFIK_UID=1000`. (`CONTAINER_USER_TRAEFIK=1000` works too.) Match the UID to whoever owns your bind-mounted files.
+
 ### Networking
 
 | Port  | Protocol | Description |
@@ -385,6 +438,12 @@ For debugging and maintenance, `bash` and `sh` are available in the container.
 ## References
 
 * <https://traefik.io>
+
+## Security
+
+Do not report security issues in the public issue tracker. See
+[SECURITY.md](SECURITY.md) for the private reporting channels, what is in
+scope, and our disclosure policy.
 
 ## License
 

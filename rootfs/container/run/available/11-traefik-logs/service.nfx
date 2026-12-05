@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+[service]
+manifest_version = 1
+command = nfx
+args = tail @/container/state/nfx/traefik-logs.args
+name = traefik-logs
+after = 10-traefik
+
+[restart]
+restarts = 0
+forever = true
+fatal-exits =
+on-fatal-message = traefik log mirror stopped - check the container logs
+
+[log]
+type = console
+prefix = [logs]

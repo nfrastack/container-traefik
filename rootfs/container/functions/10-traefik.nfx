@@ -1,0 +1,775 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+[init]
+name = traefik-functions
+manifest_version = 1
+
+[func.traefik_bootstrap_filesystem]
+[func.traefik_bootstrap_filesystem.body.acme-alias]
+[if:TLS_ENABLE_ACME=true]
+op = env
+set = ENABLE_ACME=true
+on-fail = exit
+[func.traefik_bootstrap_filesystem.body.dirs]
+op = create_folder
+path = ${DATA_PATH},${CONFIG_PATH},${CONFIG_CUSTOM_PATH},${ACME_STORAGE_PATH},${LOG_PATH}
+owner = ${TRAEFIK_USER}:${TRAEFIK_USER}
+mode = 755
+on-fail = exit
+[if:ENABLE_CERTIFICATE_EXPORTER=true]
+[func.traefik_bootstrap_filesystem.body.exporter-path]
+op = create_folder
+path = ${CERTIFICATE_EXPORTER_PATH}
+owner = ${TRAEFIK_USER}:${TRAEFIK_USER}
+mode = 755
+on-fail = exit
+
+[func.traefik_configure_exporter]
+[if:ENABLE_CERTIFICATE_EXPORTER!=true]
+[func.traefik_configure_exporter.body.stop-exporter]
+op = service_stop
+name = 20-traefik-cert-exporter
+on-fail = warn
+[if:ENABLE_CERTIFICATE_EXPORTER=true]
+[if:ENABLE_ACME!=true]
+[func.traefik_configure_exporter.body.stop-exporter-no-acme]
+op = service_stop
+name = 20-traefik-cert-exporter
+on-fail = warn
+
+[func.traefik_warn_docker_socket]
+[if:ENABLE_DOCKER=true]
+[if:DOCKER_ENDPOINT=unix://*]
+[func.traefik_warn_docker_socket.body.direct-sock]
+op = message
+level = warn
+text = Traefik is connecting directly to the Docker socket (${DOCKER_ENDPOINT}) as user '${TRAEFIK_USER}'.
+text = The socket is owned by root (or the host docker group): use nfrastack/docker-socket-proxy (DOCKER_ENDPOINT=tcp://<proxy-host>:2375) or add the socket group.
+text = See the README section 'Docker Socket Access' for the compose snippet.
+
+[func.traefik_transform_secrets]
+[func.traefik_transform_secrets.body.from-files]
+op = transform_var
+from = file
+vars = ACME_EMAIL,ACME_WILDCARD_DOMAINS,DASHBOARD_AUTHENTICATION_BASIC_ADMIN_USER,DASHBOARD_AUTHENTICATION_BASIC_ADMIN_PASS,DASHBOARD_HOSTNAME,DOCKER_ENDPOINT,DOCKER_USERNAME,DOCKER_PASSWORD,DOCKER_DEFAULT_NETWORK
+on-fail = exit
+
+[func.traefik_require_acme]
+[if:ENABLE_ACME=true]
+[func.traefik_require_acme.body.email]
+op = require
+var = ACME_EMAIL
+message = Need to set ACME_EMAIL for ACME certificate generation
+on-fail = exit
+[if:ENABLE_ACME=true]
+[if:ACME_SERVER=]
+[if:ACME_PROVIDER!=letsencrypt]
+[if:ACME_PROVIDER!=letsencrypt-staging]
+[func.traefik_require_acme.body.server]
+op = require
+var = ACME_SERVER
+message = Need to set ACME_SERVER for custom ACME provider
+on-fail = exit
+[if:ENABLE_ACME=true]
+[if:${ACME_CHALLENGE,,}=dns]
+[func.traefik_require_acme.body.dns-provider]
+op = require
+var = ACME_DNS_PROVIDER
+message = Need to set ACME_DNS_PROVIDER for DNS challenge
+on-fail = exit
+
+[func.traefik_require_dashboard]
+[if:ENABLE_API=true]
+[if:ENABLE_DASHBOARD=true]
+[func.traefik_require_dashboard.body.hostname]
+op = require
+var = DASHBOARD_HOSTNAME
+message = Need to set DASHBOARD_HOSTNAME to enable the dashboard
+on-fail = exit
+
+[func.traefik_create_acme_storage]
+[if:ENABLE_ACME=true]
+[func.traefik_create_acme_storage.body.dir]
+op = create_folder
+path = ${ACME_STORAGE_PATH}
+owner = ${TRAEFIK_USER}:${TRAEFIK_USER}
+mode = 755
+on-fail = exit
+[if:ENABLE_ACME=true]
+[func.traefik_create_acme_storage.body.acme-file]
+op = touch
+file = ${ACME_STORAGE_PATH%/}/${ACME_STORAGE_FILE}
+owner = ${TRAEFIK_USER}
+on-fail = exit
+[if:ENABLE_ACME=true]
+[func.traefik_create_acme_storage.body.acme-file-mode]
+op = exec
+run-as = ${TRAEFIK_USER}
+command = chmod 0600 ${ACME_STORAGE_PATH%/}/${ACME_STORAGE_FILE}
+timeout = 30s
+on-fail = exit
+
+[func.traefik_compute_dynamic]
+[func.traefik_compute_dynamic.body.reset]
+op = env
+set = HTTP_MW=
+set = HTTPS_MW=
+set = TLS_ACME_EFFECTIVE=false
+set = PING_EP=
+set = METRICS_TYPE_LOWER=${METRICS_TYPE,,}
+set = TLS_CERTS_ANY=false
+set = TLS_STATIC_ONLY=false
+set = ACCESS_LOG_FULLPATH=
+set = DASHBOARD_USERS_FILE=${CONFIG_PATH%/}/dashboard.htpasswd
+set = ACME_STORAGE_FULL=${ACME_STORAGE_PATH%/}/${ACME_STORAGE_FILE}
+set = DOCKER_TLS_CA_FULL=${DOCKER_TLS_CERTS_PATH%/}/${DOCKER_TLS_CA_FILE}
+set = DOCKER_TLS_CERT_FULL=${DOCKER_TLS_CERTS_PATH%/}/${DOCKER_TLS_CERT_FILE}
+set = DOCKER_TLS_KEY_FULL=${DOCKER_TLS_CERTS_PATH%/}/${DOCKER_TLS_KEY_FILE}
+set = TLS_DOMAINS_FRAGMENT_FILE=${CONFIG_PATH%/}/fragments/tls-domains.frag
+set = TLS_CERTS_FRAGMENT_FILE=${CONFIG_PATH%/}/fragments/tls-certs.frag
+set = TLS_RUNTIME_MINIMUM_VERSION=
+set = TLS_RUNTIME_ENABLE_SNI_STRICT=
+set = TLS_RUNTIME_CIPHERS=
+set = TLS_RUNTIME_CURVE_PREFERENCES=
+on-fail = exit
+[func.traefik_compute_dynamic.body.access-log-file]
+[if:${ACCESS_LOG_TYPE,,}=file]
+op = env
+set = ACCESS_LOG_FULLPATH=${LOG_PATH%/}/${ACCESS_LOG_FILE}
+on-fail = exit
+[if:ENABLE_ACME=true]
+[func.traefik_compute_dynamic.body.acme-effective]
+op = env
+set = TLS_ACME_EFFECTIVE=true
+on-fail = exit
+[if:TLS_ENABLE_ACME=true]
+[func.traefik_compute_dynamic.body.acme-effective-legacy]
+op = env
+set = TLS_ACME_EFFECTIVE=true
+on-fail = exit
+[if:ACME_PROVIDER=letsencrypt]
+[func.traefik_compute_dynamic.body.acme-server-prod]
+op = env
+set = ACME_SERVER=https://acme-v02.api.letsencrypt.org/directory
+on-fail = exit
+[if:ACME_PROVIDER=letsencrypt-staging]
+[func.traefik_compute_dynamic.body.acme-server-staging]
+op = env
+set = ACME_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory
+on-fail = exit
+[if:ENABLE_ACME=true]
+[func.traefik_compute_dynamic.body.resolvers-any-acme]
+op = env
+set = CERT_RESOLVERS_ANY=true
+on-fail = exit
+[if:TLS_ENABLE_TAILSCALE=true]
+[func.traefik_compute_dynamic.body.resolvers-any-tailscale]
+op = env
+set = CERT_RESOLVERS_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.ping-entrypoint-https]
+[if:ENABLE_PING=true]
+[if:ENABLE_HTTPS=true]
+op = env
+set = PING_EP=${HTTPS_ENTRYPOINT}
+on-fail = exit
+[func.traefik_compute_dynamic.body.ping-entrypoint-http]
+[if:ENABLE_PING=true]
+[if:ENABLE_HTTPS!=true]
+[if:ENABLE_HTTP=true]
+op = env
+set = PING_EP=${HTTP_ENTRYPOINT}
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-enc-slash]
+[if:HTTP_ENCODED_CHARACTERS_ALLOW_SLASH=true]
+op = env
+set = HTTP_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-enc-backslash]
+[if:HTTP_ENCODED_CHARACTERS_ALLOW_BACKSLASH=true]
+op = env
+set = HTTP_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-enc-null]
+[if:HTTP_ENCODED_CHARACTERS_ALLOW_NULL_CHARACTER=true]
+op = env
+set = HTTP_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-enc-semicolon]
+[if:HTTP_ENCODED_CHARACTERS_ALLOW_SEMICOLON=true]
+op = env
+set = HTTP_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-enc-percent]
+[if:HTTP_ENCODED_CHARACTERS_ALLOW_PERCENT=true]
+op = env
+set = HTTP_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-enc-question]
+[if:HTTP_ENCODED_CHARACTERS_ALLOW_QUESTION_MARK=true]
+op = env
+set = HTTP_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-enc-hash]
+[if:HTTP_ENCODED_CHARACTERS_ALLOW_HASH=true]
+op = env
+set = HTTP_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-enc-slash]
+[if:HTTPS_ENCODED_CHARACTERS_ALLOW_SLASH=true]
+op = env
+set = HTTPS_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-enc-backslash]
+[if:HTTPS_ENCODED_CHARACTERS_ALLOW_BACKSLASH=true]
+op = env
+set = HTTPS_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-enc-null]
+[if:HTTPS_ENCODED_CHARACTERS_ALLOW_NULL_CHARACTER=true]
+op = env
+set = HTTPS_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-enc-semicolon]
+[if:HTTPS_ENCODED_CHARACTERS_ALLOW_SEMICOLON=true]
+op = env
+set = HTTPS_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-enc-percent]
+[if:HTTPS_ENCODED_CHARACTERS_ALLOW_PERCENT=true]
+op = env
+set = HTTPS_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-enc-question]
+[if:HTTPS_ENCODED_CHARACTERS_ALLOW_QUESTION_MARK=true]
+op = env
+set = HTTPS_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-enc-hash]
+[if:HTTPS_ENCODED_CHARACTERS_ALLOW_HASH=true]
+op = env
+set = HTTPS_ENC_ANY=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-all-proxy]
+[if:HTTP_ENABLE_PROXY_PROTOCOL=true]
+op = env
+set = HTTP_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-all-forwarded]
+[if:HTTP_ENABLE_FORWARDED_HEADERS=true]
+op = env
+set = HTTP_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-all-enc]
+[if:HTTP_ENC_ANY=true]
+op = env
+set = HTTP_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-all-redirect]
+[if:ENABLE_HTTPS=true]
+[if:HTTPS_ENABLE_UPGRADE=true]
+op = env
+set = HTTP_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-all-proxy]
+[if:HTTPS_ENABLE_PROXY_PROTOCOL=true]
+op = env
+set = HTTPS_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-all-forwarded]
+[if:HTTPS_ENABLE_FORWARDED_HEADERS=true]
+op = env
+set = HTTPS_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-all-enc]
+[if:HTTPS_ENC_ANY=true]
+op = env
+set = HTTPS_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-all-acme]
+[if:TLS_ACME_EFFECTIVE=true]
+op = env
+set = HTTPS_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-all-alias]
+[if:HTTP_ALIAS_HEADERS_STRATEGY!=]
+op = env
+set = HTTP_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.http-all-max-header]
+[if:HTTP_MAX_HEADER_BYTES!=0]
+op = env
+set = HTTP_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-all-alias]
+[if:HTTPS_ALIAS_HEADERS_STRATEGY!=]
+op = env
+set = HTTPS_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.https-all-max-header]
+[if:HTTPS_MAX_HEADER_BYTES!=0]
+op = env
+set = HTTPS_HTTP_ALL=true
+on-fail = exit
+[func.traefik_compute_dynamic.body.tls-profile-modern]
+[if:${TLS_PROFILE,,}=modern]
+op = env
+set = TLS_RUNTIME_MINIMUM_VERSION=${TLS_PROFILE_MODERN_MINIMUM_VERSION}
+set = TLS_RUNTIME_ENABLE_SNI_STRICT=${TLS_PROFILE_MODERN_ENABLE_SNI_STRICT}
+set = TLS_RUNTIME_CIPHERS=${TLS_PROFILE_MODERN_CIPHERS}
+set = TLS_RUNTIME_CURVE_PREFERENCES=${TLS_PROFILE_MODERN_CURVE_PREFERENCES}
+on-fail = exit
+[func.traefik_compute_dynamic.body.tls-profile-compatible]
+[if:${TLS_PROFILE,,}=compatible]
+op = env
+set = TLS_RUNTIME_MINIMUM_VERSION=${TLS_PROFILE_COMPATIBLE_MINIMUM_VERSION}
+set = TLS_RUNTIME_ENABLE_SNI_STRICT=${TLS_PROFILE_COMPATIBLE_ENABLE_SNI_STRICT}
+set = TLS_RUNTIME_CIPHERS=${TLS_PROFILE_COMPATIBLE_CIPHERS}
+set = TLS_RUNTIME_CURVE_PREFERENCES=${TLS_PROFILE_COMPATIBLE_CURVE_PREFERENCES}
+on-fail = exit
+[func.traefik_compute_dynamic.body.tls-profile-custom]
+[if:${TLS_PROFILE,,}=custom]
+op = env
+set = TLS_RUNTIME_MINIMUM_VERSION=${TLS_PROFILE_CUSTOM_MINIMUM_VERSION}
+set = TLS_RUNTIME_ENABLE_SNI_STRICT=${TLS_PROFILE_CUSTOM_ENABLE_SNI_STRICT}
+set = TLS_RUNTIME_CIPHERS=${TLS_PROFILE_CUSTOM_CIPHERS}
+set = TLS_RUNTIME_CURVE_PREFERENCES=${TLS_PROFILE_CUSTOM_CURVE_PREFERENCES}
+on-fail = exit
+[func.traefik_compute_dynamic.body.docker-default-rule]
+[if:DOCKER_DEFAULT_HOST_RULE=]
+op = env
+set = DOCKER_DEFAULT_HOST_RULE="Host(`{{ normalize .Name }}`)"
+on-fail = exit
+
+[func.traefik_generate_configuration]
+[func.traefik_generate_configuration.body.compression-http-alias]
+[if:HTTP_ENABLE_COMPRESSION=true]
+op = env
+set = MW_NAME=compression-http
+set = MW_INCLUDE=${HTTP_COMPRESSION_INCLUDE}
+set = MW_EXCLUDE=${HTTP_COMPRESSION_EXCLUDE}
+set = MW_MIN_BYTES=${HTTP_COMPRESSION_MINIMUM_RESPONSE_BODY_BYTES}
+set = MW_FILE=${CONFIG_CUSTOM_PATH%/}/compression-http.yml
+set = MW_COMPRESS_EMPTY={}
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-http-empty]
+[if:HTTP_ENABLE_COMPRESSION=true]
+[if:MW_INCLUDE!=]
+op = env
+set = MW_COMPRESS_EMPTY=
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-http-empty-exclude]
+[if:HTTP_ENABLE_COMPRESSION=true]
+[if:MW_EXCLUDE!=]
+op = env
+set = MW_COMPRESS_EMPTY=
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-http-empty-min]
+[if:HTTP_ENABLE_COMPRESSION=true]
+[if:MW_MIN_BYTES!=]
+op = env
+set = MW_COMPRESS_EMPTY=
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-http-render]
+[if:HTTP_ENABLE_COMPRESSION=true]
+op = render_template
+src = /container/templates/traefik/compression.yml.tmpl
+dest = ${CONFIG_CUSTOM_PATH%/}/compression-http.yml
+vars = MW_NAME,MW_COMPRESS_EMPTY,MW_INCLUDE,MW_EXCLUDE,MW_MIN_BYTES
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-http-mw]
+[if:HTTP_ENABLE_COMPRESSION=true]
+op = env
+set = HTTP_MW=${HTTP_MW:+${HTTP_MW},}compression-http@file
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-https-alias]
+[if:HTTPS_ENABLE_COMPRESSION=true]
+op = env
+set = MW_NAME=compression-https
+set = MW_INCLUDE=${HTTPS_COMPRESSION_INCLUDE}
+set = MW_EXCLUDE=${HTTPS_COMPRESSION_EXCLUDE}
+set = MW_MIN_BYTES=${HTTPS_COMPRESSION_MINIMUM_RESPONSE_BODY_BYTES}
+set = MW_FILE=${CONFIG_CUSTOM_PATH%/}/compression-https.yml
+set = MW_COMPRESS_EMPTY={}
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-https-empty]
+[if:HTTPS_ENABLE_COMPRESSION=true]
+[if:MW_INCLUDE!=]
+op = env
+set = MW_COMPRESS_EMPTY=
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-https-empty-exclude]
+[if:HTTPS_ENABLE_COMPRESSION=true]
+[if:MW_EXCLUDE!=]
+op = env
+set = MW_COMPRESS_EMPTY=
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-https-empty-min]
+[if:HTTPS_ENABLE_COMPRESSION=true]
+[if:MW_MIN_BYTES!=]
+op = env
+set = MW_COMPRESS_EMPTY=
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-https-render]
+[if:HTTPS_ENABLE_COMPRESSION=true]
+op = render_template
+src = /container/templates/traefik/compression.yml.tmpl
+dest = ${CONFIG_CUSTOM_PATH%/}/compression-https.yml
+vars = MW_NAME,MW_COMPRESS_EMPTY,MW_INCLUDE,MW_EXCLUDE,MW_MIN_BYTES
+on-fail = exit
+[func.traefik_generate_configuration.body.compression-https-mw]
+[if:HTTPS_ENABLE_COMPRESSION=true]
+op = env
+set = HTTPS_MW=${HTTPS_MW:+${HTTPS_MW},}compression-https@file
+on-fail = exit
+[func.traefik_generate_configuration.body.user-middlewares-http]
+[if:HTTP_MIDDLEWARES!=]
+op = env
+set = HTTP_MW=${HTTP_MW:+${HTTP_MW},}${HTTP_MIDDLEWARES}
+on-fail = exit
+[func.traefik_generate_configuration.body.user-middlewares-https]
+[if:HTTPS_MIDDLEWARES!=]
+op = env
+set = HTTPS_MW=${HTTPS_MW:+${HTTPS_MW},}${HTTPS_MIDDLEWARES}
+on-fail = exit
+[func.traefik_generate_configuration.body.http-all-mw]
+[if:HTTP_MW!=]
+op = env
+set = HTTP_HTTP_ALL=true
+on-fail = exit
+[func.traefik_generate_configuration.body.https-all-mw]
+[if:HTTPS_MW!=]
+op = env
+set = HTTPS_HTTP_ALL=true
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-htpasswd]
+[if:ENABLE_DASHBOARD=true]
+[if:DASHBOARD_AUTHENTICATION_TYPE=basic]
+op = htpasswd
+file = ${DASHBOARD_USERS_FILE}
+user = ${DASHBOARD_AUTHENTICATION_BASIC_ADMIN_USER}
+pass = ${DASHBOARD_AUTHENTICATION_BASIC_ADMIN_PASS}
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-htpasswd-owner]
+[if:ENABLE_DASHBOARD=true]
+[if:DASHBOARD_AUTHENTICATION_TYPE=basic]
+op = exec
+command = chown ${TRAEFIK_USER}:${TRAEFIK_USER} ${DASHBOARD_USERS_FILE}
+timeout = 30s
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-htpasswd-mode]
+[if:ENABLE_DASHBOARD=true]
+[if:DASHBOARD_AUTHENTICATION_TYPE=basic]
+op = exec
+run-as = ${TRAEFIK_USER}
+command = chmod 0600 ${DASHBOARD_USERS_FILE}
+timeout = 30s
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-cleanup]
+[if:ENABLE_DASHBOARD!=true]
+op = remove
+path = ${CONFIG_CUSTOM_PATH%/}/dashboard.yml
+on-fail = warn
+[func.traefik_generate_configuration.body.compression-http-cleanup]
+[if:HTTP_ENABLE_COMPRESSION!=true]
+op = remove
+path = ${CONFIG_CUSTOM_PATH%/}/compression-http.yml
+on-fail = warn
+[func.traefik_generate_configuration.body.compression-https-cleanup]
+[if:HTTPS_ENABLE_COMPRESSION!=true]
+op = remove
+path = ${CONFIG_CUSTOM_PATH%/}/compression-https.yml
+on-fail = warn
+[func.traefik_generate_configuration.body.dashboard-ep-https]
+[if:ENABLE_DASHBOARD=true]
+[if:ENABLE_HTTPS=true]
+op = env
+set = DASHBOARD_EP=${HTTPS_ENTRYPOINT}
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-ep-http]
+[if:ENABLE_DASHBOARD=true]
+[if:ENABLE_HTTPS!=true]
+op = env
+set = DASHBOARD_EP=${HTTP_ENTRYPOINT}
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-router]
+[if:ENABLE_DASHBOARD=true]
+[if:DASHBOARD_EP!=]
+op = write_file
+file = ${CONFIG_CUSTOM_PATH%/}/dashboard.yml
+as = ${TRAEFIK_USER}
+mode = 0644
+text = http:
+text =   routers:
+text =     dashboard:
+text =       service: api@internal
+text =       rule: "Host(`${DASHBOARD_HOSTNAME}`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))"
+text =       entryPoints:
+text =         - ${DASHBOARD_EP}
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-router-tls-acme]
+[if:ENABLE_DASHBOARD=true]
+[if:DASHBOARD_EP!=]
+[if:ENABLE_HTTPS=true]
+[if:TLS_ACME_EFFECTIVE=true]
+op = write_file
+file = ${CONFIG_CUSTOM_PATH%/}/dashboard.yml
+as = ${TRAEFIK_USER}
+mode = 0644
+append = true
+text =       tls:
+text =         certResolver: ${ACME_RESOLVER_NAME}
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-router-tls-plain]
+[if:ENABLE_DASHBOARD=true]
+[if:DASHBOARD_EP!=]
+[if:ENABLE_HTTPS=true]
+[if:TLS_ACME_EFFECTIVE!=true]
+op = write_file
+file = ${CONFIG_CUSTOM_PATH%/}/dashboard.yml
+as = ${TRAEFIK_USER}
+mode = 0644
+append = true
+text =       tls: {}
+on-fail = exit
+[func.traefik_generate_configuration.body.dashboard-router-auth]
+[if:ENABLE_DASHBOARD=true]
+[if:DASHBOARD_EP!=]
+[if:DASHBOARD_AUTHENTICATION_TYPE=basic]
+op = write_file
+file = ${CONFIG_CUSTOM_PATH%/}/dashboard.yml
+as = ${TRAEFIK_USER}
+mode = 0644
+append = true
+text =       middlewares:
+text =         - dashboard-auth
+text =   middlewares:
+text =     dashboard-auth:
+text =       basicAuth:
+text =         usersFile: ${DASHBOARD_USERS_FILE}
+text =         removeHeader: true
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-frag-truncate]
+op = write_file
+file = ${CONFIG_PATH%/}/fragments/tls-certs.frag
+as = ${TRAEFIK_USER}
+mode = 0644
+text = # tls certificates fragment (auto-generated)
+text =         certificates:
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-file]
+op = lоop
+from = env-prefix:TLS_
+key = CERT_FILE
+item = TLSC
+[func.traefik_generate_configuration.body.tls-certs-by-file.body.reset]
+op = env
+set = TLSC_EFF_CERT=
+set = TLSC_EFF_KEY=
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-file.body.prefer-cert]
+[if:TLSC.CERT!=]
+op = env
+set = TLSC_EFF_CERT=${TLSC.CERT}
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-file.body.fallback-cert]
+[if:TLSC.CERT=]
+op = env
+set = TLSC_EFF_CERT=${TLSC.CERT_FILE}
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-file.body.prefer-key]
+[if:TLSC.KEY!=]
+op = env
+set = TLSC_EFF_KEY=${TLSC.KEY}
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-file.body.fallback-key]
+[if:TLSC.KEY=]
+op = env
+set = TLSC_EFF_KEY=${TLSC.KEY_FILE}
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-file.body.append]
+[if:TLSC_EFF_CERT!=]
+[if:TLSC_EFF_KEY!=]
+op = write_file
+file = ${CONFIG_PATH%/}/fragments/tls-certs.frag
+as = ${TRAEFIK_USER}
+mode = 0644
+append = true
+text =           - certFile: "${TLSC_EFF_CERT}"
+text =             keyFile: "${TLSC_EFF_KEY}"
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-file.body.mark]
+[if:TLSC_EFF_CERT!=]
+[if:TLSC_EFF_KEY!=]
+op = env
+set = TLS_CERTS_ANY=true
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-name]
+op = lоop
+from = env-prefix:TLS_
+key = CERT
+item = TLSCN
+[func.traefik_generate_configuration.body.tls-certs-by-name.body.reset]
+op = env
+set = TLSCN_EFF_KEY=
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-name.body.prefer-key]
+[if:TLSCN.KEY!=]
+op = env
+set = TLSCN_EFF_KEY=${TLSCN.KEY}
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-name.body.fallback-key]
+[if:TLSCN.KEY=]
+op = env
+set = TLSCN_EFF_KEY=${TLSCN.KEY_FILE}
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-name.body.append]
+[if:TLSCN.CERT_FILE=]
+[if:TLSCN.CERT!=]
+[if:TLSCN_EFF_KEY!=]
+op = write_file
+file = ${CONFIG_PATH%/}/fragments/tls-certs.frag
+as = ${TRAEFIK_USER}
+mode = 0644
+append = true
+text =           - certFile: "${TLSCN.CERT}"
+text =             keyFile: "${TLSCN_EFF_KEY}"
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-by-name.body.mark]
+[if:TLSCN.CERT_FILE=]
+[if:TLSCN.CERT!=]
+[if:TLSCN_EFF_KEY!=]
+op = env
+set = TLS_CERTS_ANY=true
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-from-dir]
+[if:TLS_CERT_PATH!=]
+op = lоop
+from = files:${TLS_CERT_PATH}/*.crt
+item = CRTFILE
+[func.traefik_generate_configuration.body.tls-certs-from-dir.body.keypath]
+op = env
+set = CRTKEY=${CRTFILE%.crt}.key
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-from-dir.body.append]
+[if:file:${CRTKEY}=exists]
+op = write_file
+file = ${CONFIG_PATH%/}/fragments/tls-certs.frag
+as = ${TRAEFIK_USER}
+mode = 0644
+append = true
+text =           - certFile: "${CRTFILE}"
+text =             keyFile: "${CRTKEY}"
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-certs-from-dir.body.mark]
+[if:file:${CRTKEY}=exists]
+op = env
+set = TLS_CERTS_ANY=true
+on-fail = exit
+[func.traefik_generate_configuration.body.https-all-certs]
+[if:TLS_CERTS_ANY=true]
+op = env
+set = HTTPS_HTTP_ALL=true
+on-fail = exit
+[func.traefik_generate_configuration.body.wildcards-frag-truncate]
+op = write_file
+file = ${CONFIG_PATH%/}/fragments/tls-domains.frag
+as = ${TRAEFIK_USER}
+mode = 0644
+text = # tls domains fragment (auto-generated)
+text =         domains:
+on-fail = exit
+[func.traefik_generate_configuration.body.wildcards]
+[if:TLS_ACME_EFFECTIVE=true]
+op = loop
+from = list:${ACME_WILDCARD_DOMAINS}
+item = WILD
+[func.traefik_generate_configuration.body.wildcards.body.append]
+op = write_file
+file = ${CONFIG_PATH%/}/fragments/tls-domains.frag
+as = ${TRAEFIK_USER}
+mode = 0644
+append = true
+text =           - main: "${WILD}"
+text =             sans:
+text =               - "*.${WILD}"
+on-fail = exit
+[func.traefik_generate_configuration.body.transform-fragments]
+op = transform_var
+from = file
+vars = TLS_DOMAINS_FRAGMENT,TLS_CERTS_FRAGMENT
+on-fail = exit
+[func.traefik_generate_configuration.body.static-only]
+[if:TLS_ACME_EFFECTIVE!=true]
+[if:TLS_CERTS_ANY=true]
+op = env
+set = TLS_STATIC_ONLY=true
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-options-write]
+[if:TLS_RUNTIME_MINIMUM_VERSION!=]
+op = write_file
+file = ${CONFIG_CUSTOM_PATH%/}/tls-options.yml
+as = ${TRAEFIK_USER}
+mode = 0644
+text = tls:
+text =   options:
+text =     default:
+text =       minVersion: ${TLS_RUNTIME_MINIMUM_VERSION}
+text =       sniStrict: ${TLS_RUNTIME_ENABLE_SNI_STRICT}
+text =       cipherSuites: [${TLS_RUNTIME_CIPHERS}]
+text =       curvePreferences: [${TLS_RUNTIME_CURVE_PREFERENCES}]
+on-fail = exit
+[func.traefik_generate_configuration.body.tls-options-cleanup]
+[if:TLS_RUNTIME_MINIMUM_VERSION=]
+op = remove
+path = ${CONFIG_CUSTOM_PATH%/}/tls-options.yml
+on-fail = warn
+[func.traefik_generate_configuration.body.render]
+op = render_template
+src = /container/templates/traefik/traefik.yml.tmpl
+dest = ${CONFIG_PATH%/}/${CONFIG_FILE}
+vars = CHECK_NEW_VERSION,SEND_ANONYMOUS_USAGE,SERVER_TRANSPORT_INSECURE_SKIP_VERIFY,ENABLE_HTTP,HTTP_ENTRYPOINT,HTTP_LISTEN_IP,HTTP_LISTEN_PORT,HTTP_TIMEOUT_READ,HTTP_TIMEOUT_WRITE,HTTP_TIMEOUT_IDLE,HTTP_TIMEOUT_LIFECYCLE_ACCEPT_GRACE,HTTP_TIMEOUT_LIFECYCLE_GRACE,HTTP_HTTP_ALL,HTTP_ENABLE_PROXY_PROTOCOL,HTTP_ENABLE_FORWARDED_HEADERS,TRUSTED_IPS,HTTP_ENC_ANY,HTTP_ENCODED_CHARACTERS_ALLOW_SLASH,HTTP_ENCODED_CHARACTERS_ALLOW_BACKSLASH,HTTP_ENCODED_CHARACTERS_ALLOW_NULL_CHARACTER,HTTP_ENCODED_CHARACTERS_ALLOW_SEMICOLON,HTTP_ENCODED_CHARACTERS_ALLOW_PERCENT,HTTP_ENCODED_CHARACTERS_ALLOW_QUESTION_MARK,HTTP_ENCODED_CHARACTERS_ALLOW_HASH,ENABLE_HTTPS,HTTPS_ENABLE_UPGRADE,HTTPS_ENTRYPOINT,HTTP_MW,HTTPS_ENTRYPOINT,HTTPS_LISTEN_IP,HTTPS_LISTEN_PORT,HTTPS_TIMEOUT_READ,HTTPS_TIMEOUT_WRITE,HTTPS_TIMEOUT_IDLE,HTTPS_TIMEOUT_LIFECYCLE_ACCEPT_GRACE,HTTPS_TIMEOUT_LIFECYCLE_GRACE,ENABLE_HTTP3,HTTP3_LISTEN_PORT,HTTPS_HTTP_ALL,HTTPS_ENABLE_PROXY_PROTOCOL,HTTPS_ENABLE_FORWARDED_HEADERS,HTTPS_ENC_ANY,HTTPS_ENCODED_CHARACTERS_ALLOW_SLASH,HTTPS_ENCODED_CHARACTERS_ALLOW_BACKSLASH,HTTPS_ENCODED_CHARACTERS_ALLOW_NULL_CHARACTER,HTTPS_ENCODED_CHARACTERS_ALLOW_SEMICOLON,HTTPS_ENCODED_CHARACTERS_ALLOW_PERCENT,HTTPS_ENCODED_CHARACTERS_ALLOW_QUESTION_MARK,HTTPS_ENCODED_CHARACTERS_ALLOW_HASH,HTTPS_MW,TLS_ACME_EFFECTIVE,ACME_TLS_PROFILE,ACME_RESOLVER_NAME,TLS_DOMAINS_FRAGMENT,TLS_CERTS_FRAGMENT,TLS_STATIC_ONLY,ENABLE_METRICS,METRICS_ENTRYPOINT,METRICS_LISTEN_IP,METRICS_LISTEN_PORT,ENABLE_API,ENABLE_DASHBOARD,DASHBOARD_INSECURE,API_BASE_PATH,PING_EP,LOG_FORMAT,LOG_LEVEL,ACCESS_LOG_FORMAT,ACCESS_LOG_INTERNALS,ACCESS_LOG_BUFFER_SIZE,ACCESS_LOG_FULLPATH,ENABLE_ACME,ACME_EMAIL,ACME_STORAGE_FULL,ACME_KEYTYPE,ACME_CERTIFICATES_DURATION,ACME_CLIENT_TIMEOUT,ACME_CLIENT_RESPONSE_HEADER_TIMEOUT,ACME_SERVER,ACME_CHALLENGE,HTTP_ENTRYPOINT,ACME_DNS_PROVIDER,ACME_DNS_PROPAGATION_DELAY_BEFORE_CHECKS,ACME_DNS_PROPAGATION_DISABLE_ANS_CHECKS,ACME_DNS_PROPAGATION_DISABLE_CHECKS,ACME_DNS_PROPAGATION_REQUIRE_ALL_RNS,ACME_DNS_RESOLVER,TLS_ENABLE_TAILSCALE,TLS_TAILSCALE_RESOLVER_NAME,METRICS_TYPE_LOWER,CONFIG_CUSTOM_PATH,ENABLE_DOCKER,DOCKER_ENABLE_SWARM_MODE,DOCKER_ENDPOINT,DOCKER_USERNAME,DOCKER_PASSWORD,DOCKER_ALLOW_EMPTY_SERVICES,DOCKER_CONSTRAINTS,DOCKER_DEFAULT_HOST_RULE,DOCKER_EXPOSE_CONTAINERS,DOCKER_HTTP_TIMEOUT,DOCKER_USE_BIND_PORT_IP,DOCKER_DEFAULT_NETWORK,DOCKER_ENABLE_TLS,DOCKER_TLS_CA_FULL,DOCKER_TLS_CERT_FULL,DOCKER_TLS_KEY_FULL,DOCKER_TLS_INSECURESKIPVERIFY,TLS_RUNTIME_MINIMUM_VERSION,TLS_RUNTIME_ENABLE_SNI_STRICT,TLS_RUNTIME_CIPHERS,TLS_RUNTIME_CURVE_PREFERENCES,HTTP_ALIAS_HEADERS_STRATEGY,HTTP_MAX_HEADER_BYTES,HTTPS_ALIAS_HEADERS_STRATEGY,HTTPS_MAX_HEADER_BYTES,ACME_REUSE_PRIVATE_KEY
+on-fail = exit
+[func.traefik_generate_configuration.body.snippets]
+op = lоop
+from = files:/container/data/traefik/snippets/*
+item = SNIPPET
+[func.traefik_generate_configuration.body.snippets.body.link]
+op = symlink
+src = ${SNIPPET}
+dest = ${CONFIG_CUSTOM_PATH%/}/${SNIPPET##*/}
+on-fail = warn
+
+[func.traefik_configure_logging]
+[if:LOG_TYPE=file]
+[func.traefik_configure_logging.body.logrotate-file]
+op = exec
+command = nfx log rotate --register --name traefik --path ${LOG_PATH%/}/${LOG_FILE} --user ${TRAEFIK_USER} --group ${TRAEFIK_USER}
+timeout = 30s
+on-fail = warn
+[if:LOG_TYPE=both]
+[func.traefik_configure_logging.body.logrotate-both]
+op = exec
+command = nfx log rotate --register --name traefik --path ${LOG_PATH%/}/${LOG_FILE} --user ${TRAEFIK_USER} --group ${TRAEFIK_USER}
+timeout = 30s
+on-fail = warn
+[if:${ACCESS_LOG_TYPE,,}=file]
+[func.traefik_configure_logging.body.logrotate-access]
+op = exec
+command = nfx log rotate --register --name traefik-access --path ${LOG_PATH%/}/${ACCESS_LOG_FILE} --user ${TRAEFIK_USER} --group ${TRAEFIK_USER}
+timeout = 30s
+on-fail = warn
+
+[func.traefik_configure_monitoring]
+[func.traefik_configure_monitoring.body.zabbix]
+[if:CONTAINER_ENABLE_MONITORING=true]
+[if:CONTAINER_MONITORING_BACKEND=zabbix]
+op = write_file
+file = ${ZABBIX_CONFIG_PATH%/}/${ZABBIX_CONFIG_FILE}.d/nfrastack_traefik.conf
+text = # Zabbix traefik Configuration - Automatically Generated
+text = # Find Companion Zabbix Server Templates at https://github.com/nfrastack/container-traefik
+text = # Autoregister=traefik
+on-fail = warn
+

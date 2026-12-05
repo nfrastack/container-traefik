@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+[service]
+manifest_version = 1
+command = traefik
+args = --configfile=${CONFIG_PATH%/}/${CONFIG_FILE} ${TRAEFIK_ARGS}
+user = ${TRAEFIK_USER}
+name = traefik
+version_from = exec:traefik version
+version_match = ([0-9]+\.[0-9]+\.[0-9]+)
+
+[if:file:${CONFIG_PATH%/}/${CONFIG_FILE}=missing]
+svc.args = ${TRAEFIK_ARGS}
+
+[restart]
+restarts = 0
+forever = true
+fatal-exits =
+on-fatal-message = Traefik stopped unexpectedly - check the config and container logs
+
+[log]
+type = ${LOG_TYPE}
+path = ${LOG_PATH%/}/${LOG_FILE}
+prefix_console = [traefik]
+timestamp_console =
+prefix_file =
+timestamp_file =
+owner = ${TRAEFIK_USER}:${TRAEFIK_USER}
+mode = 640
