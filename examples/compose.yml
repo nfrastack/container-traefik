@@ -1,7 +1,7 @@
 services:
 
   traefik-app:
-    image: docker.io/nfrastack/traefik:3.7
+    image: docker.io/nfrastack/traefik
     container_name: traefik-app
     ports:
       - 80:80
@@ -11,9 +11,10 @@ services:
       - ./config:/config
       - ./data:/data
       - ./logs:/logs
-      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - TIMEZONE=America/Vancouver
+
+      - DOCKER_ENDPOINT=tcp://socket-proxy:2375
     networks:
       - proxy
     restart: always
@@ -25,6 +26,22 @@ services:
       - traefik.enable=true
       - traefik.http.routers.whoami.rule=HostRegexp(`whoam[i|i2).example.(com|.org)`)
       - traefik.http.services.whoami.loadbalancer.server.port=80
+    networks:
+      - proxy
+    restart: always
+
+  socket-proxy:
+    image: docker.io/nfrastack/docker-socket-proxy
+    container_name: traefik-socket-proxy
+    environment:
+      - CONTAINERS=1
+      - SERVICES=1
+      - TASKS=1
+      - EVENTS=1
+      - PING=1
+      - VERSION=1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - proxy
     restart: always

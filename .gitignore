@@ -1,0 +1,9 @@
+/snippet-cleanup
+/bin/
+/nfx/plugins/traefik/snippet-cleanup/snippet-cleanup
+*.test
+*.out
+
+.direnv/
+result
+result-*

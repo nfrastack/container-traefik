@@ -1,0 +1,299 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+## nfrastack/traefik - auto-generated static config, do not edit. Set SETUP_TYPE=MANUAL to provide your own file.
+global:
+  checkNewVersion: {{CHECK_NEW_VERSION}}
+  sendAnonymousUsage: {{SEND_ANONYMOUS_USAGE}}
+serversTransport:
+  insecureSkipVerify: {{SERVER_TRANSPORT_INSECURE_SKIP_VERIFY}}
+{{if TLS_RUNTIME_MINIMUM_VERSION!=}}
+  minVersion: {{TLS_RUNTIME_MINIMUM_VERSION}}
+  curvePreferences: [{{csv TLS_RUNTIME_CURVE_PREFERENCES}}]
+{{endif}}
+entryPoints:
+{{if ENABLE_HTTP=true}}
+  {{HTTP_ENTRYPOINT}}:
+    address: "{{HTTP_LISTEN_IP}}:{{HTTP_LISTEN_PORT}}"
+    transport:
+      respondingTimeouts:
+        readTimeout: {{HTTP_TIMEOUT_READ}}
+        writeTimeout: {{HTTP_TIMEOUT_WRITE}}
+        idleTimeout: {{HTTP_TIMEOUT_IDLE}}
+      lifeCycle:
+        requestAcceptGraceTimeout: {{HTTP_TIMEOUT_LIFECYCLE_ACCEPT_GRACE}}
+        graceTimeOut: {{HTTP_TIMEOUT_LIFECYCLE_GRACE}}
+{{if HTTP_HTTP_ALL=true}}
+    http:
+{{if HTTP_ENABLE_PROXY_PROTOCOL=true}}
+      proxyProtocol:
+        trustedIPs: [{{csv TRUSTED_IPS}}]
+{{endif}}
+{{if HTTP_ENABLE_FORWARDED_HEADERS=true}}
+      forwardedHeaders:
+        trustedIPs: [{{csv TRUSTED_IPS}}]
+{{endif}}
+{{if HTTP_ALIAS_HEADERS_STRATEGY!=}}
+      aliasHeadersStrategy: {{HTTP_ALIAS_HEADERS_STRATEGY}}
+{{endif}}
+{{if HTTP_MAX_HEADER_BYTES!=0}}
+      maxHeaderBytes: {{HTTP_MAX_HEADER_BYTES}}
+{{endif}}
+{{if HTTP_ENC_ANY=true}}
+      encodedCharacters:
+{{if HTTP_ENCODED_CHARACTERS_ALLOW_SLASH=true}}
+        allowEncodedSlash: true
+{{endif}}
+{{if HTTP_ENCODED_CHARACTERS_ALLOW_BACKSLASH=true}}
+        allowEncodedBackSlash: true
+{{endif}}
+{{if HTTP_ENCODED_CHARACTERS_ALLOW_NULL_CHARACTER=true}}
+        allowEncodedNullCharacter: true
+{{endif}}
+{{if HTTP_ENCODED_CHARACTERS_ALLOW_SEMICOLON=true}}
+        allowEncodedSemicolon: true
+{{endif}}
+{{if HTTP_ENCODED_CHARACTERS_ALLOW_PERCENT=true}}
+        allowEncodedPercent: true
+{{endif}}
+{{if HTTP_ENCODED_CHARACTERS_ALLOW_QUESTION_MARK=true}}
+        allowEncodedQuestionMark: true
+{{endif}}
+{{if HTTP_ENCODED_CHARACTERS_ALLOW_HASH=true}}
+        allowEncodedHash: true
+{{endif}}
+{{endif}}
+{{if ENABLE_HTTPS=true}}
+{{if HTTPS_ENABLE_UPGRADE=true}}
+      redirections:
+        entryPoint:
+          to: {{HTTPS_ENTRYPOINT}}
+          scheme: https
+          permanent: true
+{{endif}}
+{{endif}}
+{{if HTTP_MW!=}}
+      middlewares: [{{csv HTTP_MW}}]
+{{endif}}
+{{endif}}
+{{endif}}
+{{if ENABLE_HTTPS=true}}
+  {{HTTPS_ENTRYPOINT}}:
+    address: "{{HTTPS_LISTEN_IP}}:{{HTTPS_LISTEN_PORT}}"
+    transport:
+      respondingTimeouts:
+        readTimeout: {{HTTPS_TIMEOUT_READ}}
+        writeTimeout: {{HTTPS_TIMEOUT_WRITE}}
+        idleTimeout: {{HTTPS_TIMEOUT_IDLE}}
+      lifeCycle:
+        requestAcceptGraceTimeout: {{HTTPS_TIMEOUT_LIFECYCLE_ACCEPT_GRACE}}
+        graceTimeOut: {{HTTPS_TIMEOUT_LIFECYCLE_GRACE}}
+{{if ENABLE_HTTP3=true}}
+    http3:
+      advertisedPort: {{HTTP3_LISTEN_PORT}}
+{{endif}}
+{{if HTTPS_HTTP_ALL=true}}
+    http:
+{{if HTTPS_ENABLE_PROXY_PROTOCOL=true}}
+      proxyProtocol:
+        trustedIPs: [{{csv TRUSTED_IPS}}]
+{{endif}}
+{{if HTTPS_ENABLE_FORWARDED_HEADERS=true}}
+      forwardedHeaders:
+        trustedIPs: [{{csv TRUSTED_IPS}}]
+{{endif}}
+{{if HTTPS_ALIAS_HEADERS_STRATEGY!=}}
+      aliasHeadersStrategy: {{HTTPS_ALIAS_HEADERS_STRATEGY}}
+{{endif}}
+{{if HTTPS_MAX_HEADER_BYTES!=0}}
+      maxHeaderBytes: {{HTTPS_MAX_HEADER_BYTES}}
+{{endif}}
+{{if HTTPS_ENC_ANY=true}}
+      encodedCharacters:
+{{if HTTPS_ENCODED_CHARACTERS_ALLOW_SLASH=true}}
+        allowEncodedSlash: true
+{{endif}}
+{{if HTTPS_ENCODED_CHARACTERS_ALLOW_BACKSLASH=true}}
+        allowEncodedBackSlash: true
+{{endif}}
+{{if HTTPS_ENCODED_CHARACTERS_ALLOW_NULL_CHARACTER=true}}
+        allowEncodedNullCharacter: true
+{{endif}}
+{{if HTTPS_ENCODED_CHARACTERS_ALLOW_SEMICOLON=true}}
+        allowEncodedSemicolon: true
+{{endif}}
+{{if HTTPS_ENCODED_CHARACTERS_ALLOW_PERCENT=true}}
+        allowEncodedPercent: true
+{{endif}}
+{{if HTTPS_ENCODED_CHARACTERS_ALLOW_QUESTION_MARK=true}}
+        allowEncodedQuestionMark: true
+{{endif}}
+{{if HTTPS_ENCODED_CHARACTERS_ALLOW_HASH=true}}
+        allowEncodedHash: true
+{{endif}}
+{{endif}}
+{{if HTTPS_MW!=}}
+      middlewares: [{{csv HTTPS_MW}}]
+{{endif}}
+{{if TLS_ACME_EFFECTIVE=true}}
+      tls:
+{{if ACME_TLS_PROFILE!=}}
+        options: {{ACME_TLS_PROFILE}}
+{{endif}}
+        certResolver: {{ACME_RESOLVER_NAME}}
+{{TLS_DOMAINS_FRAGMENT}}
+{{TLS_CERTS_FRAGMENT}}
+{{endif}}
+{{if TLS_ACME_EFFECTIVE!=true}}
+{{if TLS_STATIC_ONLY=true}}
+      tls:
+{{TLS_CERTS_FRAGMENT}}
+{{endif}}
+{{endif}}
+{{endif}}
+{{endif}}
+{{if ENABLE_METRICS=true}}
+  {{METRICS_ENTRYPOINT}}:
+    address: "{{METRICS_LISTEN_IP}}:{{METRICS_LISTEN_PORT}}"
+{{endif}}
+{{if ENABLE_API=true}}
+api:
+  dashboard: {{ENABLE_DASHBOARD}}
+  insecure: {{DASHBOARD_INSECURE}}
+  basePath: "{{API_BASE_PATH}}"
+{{endif}}
+{{if PING_EP!=}}
+ping:
+  entryPoint: {{PING_EP}}
+{{endif}}
+{{if PING_EP=}}
+ping: {}
+{{endif}}
+log:
+  format: {{LOG_FORMAT}}
+  level: {{LOG_LEVEL}}
+accessLog:
+  format: {{ACCESS_LOG_FORMAT}}
+  addInternals: {{ACCESS_LOG_INTERNALS}}
+{{if ACCESS_LOG_FULLPATH!=}}
+  filePath: {{ACCESS_LOG_FULLPATH}}
+{{endif}}
+{{if ACCESS_LOG_BUFFER_SIZE!=}}
+  bufferingSize: {{ACCESS_LOG_BUFFER_SIZE}}
+{{endif}}
+{{if CERT_RESOLVERS_ANY=true}}
+certificatesResolvers:
+{{if ENABLE_ACME=true}}
+  {{ACME_RESOLVER_NAME}}:
+    acme:
+      email: {{ACME_EMAIL}}
+      storage: {{ACME_STORAGE_FULL}}
+      keyType: {{ACME_KEYTYPE}}
+      certificatesDuration: {{ACME_CERTIFICATES_DURATION}}
+      clientTimeout: {{ACME_CLIENT_TIMEOUT}}
+      clientResponseHeaderTimeout: {{ACME_CLIENT_RESPONSE_HEADER_TIMEOUT}}
+      caServer: {{ACME_SERVER}}
+{{if ACME_REUSE_PRIVATE_KEY!=}}
+      reusePrivateKey: {{ACME_REUSE_PRIVATE_KEY}}
+{{endif}}
+{{if ACME_CHALLENGE=tls}}
+      tlsChallenge: {}
+{{endif}}
+{{if ACME_CHALLENGE=http}}
+      httpChallenge:
+        entryPoint: {{HTTP_ENTRYPOINT}}
+{{endif}}
+{{if ACME_CHALLENGE=dns}}
+      dnsChallenge:
+        provider: {{ACME_DNS_PROVIDER}}
+        propagation:
+          delayBeforeChecks: {{ACME_DNS_PROPAGATION_DELAY_BEFORE_CHECKS}}
+          disableANSChecks: {{ACME_DNS_PROPAGATION_DISABLE_ANS_CHECKS}}
+          disableChecks: {{ACME_DNS_PROPAGATION_DISABLE_CHECKS}}
+          requireAllRNS: {{ACME_DNS_PROPAGATION_REQUIRE_ALL_RNS}}
+{{if ACME_DNS_RESOLVER!=}}
+        resolvers: [{{csv ACME_DNS_RESOLVER}}]
+{{endif}}
+{{endif}}
+{{endif}}
+{{if TLS_ENABLE_TAILSCALE=true}}
+  {{TLS_TAILSCALE_RESOLVER_NAME}}:
+    tailscale: {}
+{{endif}}
+{{endif}}
+{{if ENABLE_METRICS=true}}
+metrics:
+  {{METRICS_TYPE_LOWER}}:
+    entryPoint: {{METRICS_ENTRYPOINT}}
+{{endif}}
+providers:
+  file:
+    directory: {{CONFIG_CUSTOM_PATH}}
+    watch: true
+{{if ENABLE_DOCKER=true}}
+{{if DOCKER_ENABLE_SWARM_MODE=true}}
+  swarm:
+    endpoint: {{DOCKER_ENDPOINT}}
+{{if DOCKER_USERNAME!=}}
+    username: "{{DOCKER_USERNAME}}"
+{{endif}}
+{{if DOCKER_PASSWORD!=}}
+    password: "{{DOCKER_PASSWORD}}"
+{{endif}}
+    allowEmptyServices: {{DOCKER_ALLOW_EMPTY_SERVICES}}
+{{if DOCKER_CONSTRAINTS!=""}}
+    constraints: "{{DOCKER_CONSTRAINTS}}"
+{{endif}}
+{{if DOCKER_DEFAULT_HOST_RULE!=}}
+    defaultRule: {{DOCKER_DEFAULT_HOST_RULE}}
+{{endif}}
+    exposedByDefault: {{DOCKER_EXPOSE_CONTAINERS}}
+    httpClientTimeout: {{DOCKER_HTTP_TIMEOUT}}
+{{if DOCKER_SWARM_MODE_REFRESH!=}}
+    refreshSeconds: {{DOCKER_SWARM_MODE_REFRESH}}
+{{endif}}
+    useBindPortIP: {{DOCKER_USE_BIND_PORT_IP}}
+    watch: true
+{{if DOCKER_DEFAULT_NETWORK!=}}
+    network: {{DOCKER_DEFAULT_NETWORK}}
+{{endif}}
+{{if DOCKER_ENABLE_TLS=true}}
+    tls:
+      ca: {{DOCKER_TLS_CA_FULL}}
+      cert: {{DOCKER_TLS_CERT_FULL}}
+      key: {{DOCKER_TLS_KEY_FULL}}
+      insecureSkipVerify: {{DOCKER_TLS_INSECURESKIPVERIFY}}
+{{endif}}
+{{else}}
+  docker:
+    endpoint: {{DOCKER_ENDPOINT}}
+{{if DOCKER_USERNAME!=}}
+    username: "{{DOCKER_USERNAME}}"
+{{endif}}
+{{if DOCKER_PASSWORD!=}}
+    password: "{{DOCKER_PASSWORD}}"
+{{endif}}
+    allowEmptyServices: {{DOCKER_ALLOW_EMPTY_SERVICES}}
+{{if DOCKER_CONSTRAINTS!=""}}
+    constraints: "{{DOCKER_CONSTRAINTS}}"
+{{endif}}
+{{if DOCKER_DEFAULT_HOST_RULE!=}}
+    defaultRule: {{DOCKER_DEFAULT_HOST_RULE}}
+{{endif}}
+    exposedByDefault: {{DOCKER_EXPOSE_CONTAINERS}}
+    httpClientTimeout: {{DOCKER_HTTP_TIMEOUT}}
+    useBindPortIP: {{DOCKER_USE_BIND_PORT_IP}}
+    watch: true
+{{if DOCKER_DEFAULT_NETWORK!=}}
+    network: {{DOCKER_DEFAULT_NETWORK}}
+{{endif}}
+{{if DOCKER_ENABLE_TLS=true}}
+    tls:
+      ca: {{DOCKER_TLS_CA_FULL}}
+      cert: {{DOCKER_TLS_CERT_FULL}}
+      key: {{DOCKER_TLS_KEY_FULL}}
+      insecureSkipVerify: {{DOCKER_TLS_INSECURESKIPVERIFY}}
+{{endif}}
+{{endif}}
+{{endif}}
